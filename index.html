@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>เขียน Python ออนไลน์</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#14181f;color:#e6e9ef;display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:#1d232d}
+h1{font-size:17px;margin:0 auto 0 0}
+button,input,.btn{font:inherit;font-size:14px;border-radius:6px;border:1px solid #3a4454;background:#2a3240;color:inherit;padding:7px 12px;cursor:pointer}
+input{cursor:text;width:150px}
+button:disabled{opacity:.45;cursor:default}
+#run{background:#1f7a45;border-color:#1f7a45}
+#status{font-size:13px;color:#9aa6b8;padding:6px 16px}
+main{flex:1;display:grid;grid-template-columns:3fr 2fr;gap:12px;padding:0 16px 16px}
+section{display:flex;flex-direction:column;gap:6px;min-width:0}
+label{font-size:13px;color:#9aa6b8}
+textarea,pre{font-family:ui-monospace,Consolas,monospace;font-size:14px;line-height:1.5;background:#0d1015;color:#e6e9ef;border:1px solid #2c3441;border-radius:8px;padding:12px;margin:0;width:100%}
+#code{flex:1;min-height:55vh;resize:vertical;white-space:pre;tab-size:4}
+#stdin{height:80px}
+#out{flex:1;min-height:200px;max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
+#plots img{display:block;max-width:100%;background:#fff;border-radius:8px;margin-bottom:8px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>เขียน Python ออนไลน์</h1>
+  <button id="run" disabled>▶ รัน</button>
+  <button id="stop" disabled>■ หยุด</button>
+  <label class="btn" for="file">เปิดไฟล์</label><input type="file" id="file" accept=".py,.txt" hidden>
+  <input id="name" value="main" aria-label="ชื่อไฟล์">
+  <label class="btn" for="data">อัปโหลด CSV/Excel</label><input type="file" id="data" accept=".csv,.xlsx,.xls" multiple hidden>
+  <button id="savepy">โหลด .py</button>
+  <button id="saveexe">ชุดสร้าง .exe</button>
+</header>
+<div id="status" role="status">กำลังโหลด Python…</div>
+<div id="files" style="font-size:13px;padding:0 16px 8px"></div>
+<main>
+  <section>
+    <label for="code">โค้ด (กด Esc แล้ว Tab เพื่อออกจากช่องนี้)</label>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off">name = input("ชื่อของคุณ: ")
+print("สวัสดี", name)
+
+for i in range(1, 4):
+    print("รอบที่", i)
+</textarea>
+  </section>
+  <section>
+    <label for="stdin">ข้อมูลสำหรับ input() — พิมพ์ก่อนกดรัน บรรทัดละ 1 ค่า</label>
+    <textarea id="stdin">สมชาย</textarea>
+    <label>ผลลัพธ์</label>
+    <pre id="out"></pre>
+    <div id="plots"></div>
+  </section>
+</main>
+<script id="pyhelp" type="text/python">
+import sys, types, math, io, base64
+from html import escape
+
+class _Canvas:
+    def __init__(s): s.items=[]; s.bg="white"; s.used=False; s.mode=1.0; s.turtles=[]
+    def add(s, x):
+        s.used=True
+        if len(s.items) >= 20000: raise RuntimeError("turtle: วาดเกิน 20000 ชิ้น")
+        s.items.append(x)
+_c=_Canvas()
+
+def _color(a):
+    if len(a)==1: a=a[0]
+    if isinstance(a,str): return escape(a)
+    return "rgb(%d,%d,%d)" % tuple(round(v*255/_c.mode) for v in a)
+
+class Turtle:
+    def __init__(s,*a,**k): _c.turtles.append(s); s._init()
+    def _init(s):
+        s.x=s.y=s.h=0.0; s.down=True; s.size=1; s.pc=s.fc="black"; s.fill=None; s.visible=True
+    def _move(s,x,y):
+        if s.down: _c.add('<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="%s" stroke-width="%s" stroke-linecap="round"/>'%(s.x,-s.y,x,-y,s.pc,s.size))
+        s.x,s.y=x,y
+        if s.fill is not None: s.fill.append((x,y))
+    def forward(s,d): a=math.radians(s.h); s._move(s.x+d*math.cos(a), s.y+d*math.sin(a))
+    def backward(s,d): s.forward(-d)
+    def left(s,a): s.h=(s.h+a)%360
+    def right(s,a): s.left(-a)
+    def goto(s,x,y=None):
+        if y is None: x,y=x
+        s._move(x,y)
+    def setx(s,x): s._move(x,s.y)
+    def sety(s,y): s._move(s.x,y)
+    def setheading(s,a): s.h=a%360
+    def home(s): s._move(0,0); s.h=0
+    def circle(s,radius,extent=360,steps=None):
+        n=steps or max(8,int(abs(extent)/6))
+        turn=extent/n*(1 if radius>=0 else -1)
+        step=2*abs(radius)*math.sin(math.radians(abs(extent/n)/2))
+        for _ in range(n): s.left(turn/2); s.forward(step); s.left(turn/2)
+    def penup(s): s.down=False
+    def pendown(s): s.down=True
+    def isdown(s): return s.down
+    def pensize(s,w=None):
+        if w is None: return s.size
+        s.size=w
+    def pencolor(s,*a):
+        if not a: return s.pc
+        s.pc=_color(a)
+    def fillcolor(s,*a):
+        if not a: return s.fc
+        s.fc=_color(a)
+    def color(s,*a):
+        if not a: return s.pc,s.fc
+        if len(a)==2: s.pencolor(a[0]); s.fillcolor(a[1])
+        else: s.pencolor(*a); s.fillcolor(*a)
+    def begin_fill(s): s.fill=[(s.x,s.y)]; s.mark=len(_c.items)
+    def end_fill(s):
+        if s.fill is None: return
+        pts=" ".join("%.2f,%.2f"%(x,-y) for x,y in s.fill)
+        _c.add('<polygon points="%s" fill="%s"/>'%(pts,s.fc))
+        _c.items.insert(s.mark,_c.items.pop())
+        s.fill=None
+    def dot(s,size=None,*c):
+        r=(size or max(s.size+4,s.size*2))/2
+        _c.add('<circle cx="%.2f" cy="%.2f" r="%s" fill="%s"/>'%(s.x,-s.y,r,_color(c) if c else s.pc))
+    def write(s,text,move=False,align="left",font=("Arial",8,"normal")):
+        anchor={"left":"start","center":"middle","right":"end"}[align]
+        _c.add('<text x="%.2f" y="%.2f" text-anchor="%s" font-size="%s" fill="%s">%s</text>'%(s.x,-s.y,anchor,abs(font[1])*1.33,s.pc,escape(str(text))))
+    def position(s): return (s.x,s.y)
+    def xcor(s): return s.x
+    def ycor(s): return s.y
+    def heading(s): return s.h
+    def distance(s,x,y=None):
+        if y is None: x,y=x
+        return math.hypot(x-s.x,y-s.y)
+    def hideturtle(s): s.visible=False; _c.used=True
+    def showturtle(s): s.visible=True
+    def speed(s,*a): pass
+    def shape(s,*a): pass
+    def clear(s): _c.items.clear()
+    def reset(s): s.clear(); s._init()
+    fd=forward; bk=back=backward; lt=left; rt=right; seth=setheading
+    setpos=setposition=goto; pu=up=penup; pd=down=pendown; width=pensize
+    ht=hideturtle; st=showturtle; pos=position
+
+class _Screen:
+    def bgcolor(s,*a): _c.bg=_color(a); _c.used=True
+    def colormode(s,m=None):
+        if m is None: return _c.mode
+        _c.mode=float(m)
+    def setup(s,*a,**k): pass
+    title=tracer=update=delay=mainloop=done=exitonclick=bye=setup
+_screen=_Screen()
+def Screen(): return _screen
+
+def _module():
+    m=types.ModuleType("turtle")
+    _c.__init__()
+    default=[None]
+    def make(name):
+        def f(*a,**k):
+            if default[0] is None: default[0]=Turtle()
+            return getattr(default[0],name)(*a,**k)
+        return f
+    for n in dir(Turtle):
+        if not n.startswith("_"): setattr(m,n,make(n))
+    for n in dir(_Screen):
+        if not n.startswith("_"): setattr(m,n,getattr(_screen,n))
+    m.Turtle=m.Pen=Turtle; m.Screen=Screen
+    m.__all__=[n for n in vars(m) if not n.startswith("_")]
+    return m
+
+def setup(): sys.modules["turtle"]=_module()
+
+def turtle_svg():
+    if not _c.used: return None
+    marks="".join('<polygon points="10,0 -6,6 -6,-6" fill="%s" transform="translate(%.2f %.2f) rotate(%.2f)"/>'%(t.pc,t.x,-t.y,-t.h) for t in _c.turtles if t.visible)
+    reach=max([200]+[max(abs(t.x),abs(t.y))+20 for t in _c.turtles])
+    for item in _c.items:
+        for key in ('x1="','y1="','x2="','y2="','cx="','cy="'):
+            if key in item: reach=max(reach,abs(float(item.split(key)[1].split('"')[0]))+20)
+    svg='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="%s %s %s %s"><rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>%s%s</svg>'%(-reach,-reach,2*reach,2*reach,-reach,-reach,2*reach,2*reach,_c.bg,"".join(_c.items),marks)
+    return "data:image/svg+xml;base64,"+base64.b64encode(svg.encode()).decode()
+
+def hook_plot(send):
+    import matplotlib.pyplot as plt
+    def show(*a,**k):
+        for n in plt.get_fignums():
+            buf=io.BytesIO()
+            plt.figure(n).savefig(buf,format="png",bbox_inches="tight")
+            send("data:image/png;base64,"+base64.b64encode(buf.getvalue()).decode())
+        plt.close("all")
+    plt.close("all")
+    plt.show=show
+</script>
+<script id="worker" type="text/js-worker">
+const BASE = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+let py;
+const ready = (async () => {
+  try {
+    importScripts(BASE + "pyodide.js");
+    py = await loadPyodide({ indexURL: BASE });
+    postMessage({ type: "ready" });
+  } catch (e) {
+    postMessage({ type: "fail", text: String(e) });
+  }
+})();
+onmessage = async (ev) => {
+  await ready;
+  const lines = ev.data.stdin.split("\n");
+  let i = 0;
+  const dec = { out: new TextDecoder(), err: new TextDecoder() };
+  const writer = (d) => ({ write: (buf) => { postMessage({ type: "out", text: d.decode(buf, { stream: true }) }); return buf.length; } });
+  py.setStdout(writer(dec.out));
+  py.setStderr(writer(dec.err));
+  py.setStdin({ stdin: () => (i < lines.length ? lines[i++] : undefined) });
+  const globals = py.toPy({ __name__: "__main__" });
+  try {
+    py.runPython("import os; os.environ['MPLBACKEND'] = 'Agg'");
+    await py.loadPackagesFromImports(ev.data.code);
+    for (const [name, buf] of ev.data.files) py.FS.writeFile("/home/pyodide/" + name, new Uint8Array(buf));
+    const excel = ev.data.files.map(([n]) => n.toLowerCase()).filter((n) => /\.xlsx?$/.test(n));
+    if (excel.length || /read_excel|to_excel|openpyxl/.test(ev.data.code)) {
+      await py.loadPackage("micropip");
+      const micropip = py.pyimport("micropip");
+      await micropip.install("openpyxl");
+      if (excel.some((n) => n.endsWith(".xls"))) await micropip.install("xlrd");
+      micropip.destroy();
+    }
+    py.FS.writeFile("/home/pyodide/_webhelp.py", ev.data.helper);
+    const help = py.pyimport("_webhelp");
+    help.setup();
+    const image = (src) => postMessage({ type: "img", src });
+    if (/^\s*(import|from)\s+matplotlib/m.test(ev.data.code)) help.hook_plot(image);
+    try {
+      await py.runPythonAsync(ev.data.code, { globals });
+    } finally {
+      const svg = help.turtle_svg();
+      if (svg) image(svg);
+      help.destroy();
+    }
+  } catch (e) {
+    postMessage({ type: "out", text: String(e.message || e) });
+  } finally {
+    try { py.runPython("import sys; sys.stdout.flush(); sys.stderr.flush()"); } catch (e) {}
+    globals.destroy();
+    postMessage({ type: "done" });
+  }
+};
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const MAX_OUT = 100000;
+let worker, running = false;
+
+function setState(text, canRun) {
+  $("status").textContent = text;
+  $("run").disabled = !canRun;
+  $("stop").disabled = !running;
+}
+function print(text) {
+  const out = $("out");
+  if (out.textContent.length < MAX_OUT) out.textContent += text.slice(0, MAX_OUT - out.textContent.length);
+}
+function startWorker() {
+  const src = $("worker").textContent;
+  worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+  setState("กำลังโหลด Python… (ครั้งแรกอาจใช้เวลาสักครู่)", false);
+  worker.onmessage = ({ data }) => {
+    if (data.type === "ready") setState("พร้อมใช้งาน", true);
+    if (data.type === "fail") setState("โหลด Python ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วรีเฟรช: " + data.text, false);
+    if (data.type === "out") print(data.text);
+    if (data.type === "img" && $("plots").children.length < 20) {
+      const img = new Image();
+      img.src = data.src;
+      img.alt = "ภาพผลลัพธ์";
+      $("plots").append(img);
+    }
+    if (data.type === "done") { running = false; setState("รันเสร็จแล้ว", true); }
+  };
+}
+$("run").onclick = () => {
+  $("out").textContent = "";
+  running = true;
+  setState("กำลังรัน…", false);
+  $("plots").textContent = "";
+  worker.postMessage({ files: [...dataFiles], helper: $("pyhelp").textContent, code: $("code").value, stdin: $("stdin").value });
+};
+$("stop").onclick = () => {
+  worker.terminate();
+  running = false;
+  print("\n[หยุดโดยผู้ใช้]");
+  startWorker();
+};
+
+// Tab inserts 4 spaces, Enter keeps indentation, Esc releases Tab
+let tabFree = false;
+$("code").addEventListener("keydown", (e) => {
+  const t = e.target;
+  if (e.key === "Escape") { tabFree = true; return; }
+  if (e.key === "Tab" && !tabFree && !e.shiftKey) {
+    e.preventDefault();
+    t.setRangeText("    ", t.selectionStart, t.selectionEnd, "end");
+    save();
+  } else if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    const line = t.value.slice(0, t.selectionStart).split("\n").pop();
+    let indent = line.match(/^ */)[0];
+    if (line.trimEnd().endsWith(":")) indent += "    ";
+    t.setRangeText("\n" + indent, t.selectionStart, t.selectionEnd, "end");
+    save();
+  }
+  tabFree = false;
+});
+
+// Autosave in this browser only
+function save() {
+  try { localStorage.setItem("pyweb", JSON.stringify({ code: $("code").value, name: $("name").value })); } catch (e) {}
+}
+try {
+  const s = JSON.parse(localStorage.getItem("pyweb"));
+  if (s) { $("code").value = s.code; $("name").value = s.name; }
+} catch (e) {}
+$("code").oninput = $("name").oninput = save;
+
+// Uploaded data stays in memory in this browser only
+const dataFiles = new Map();
+$("data").onchange = async (e) => {
+  for (const f of e.target.files) {
+    if (!/\.(csv|xlsx|xls)$/i.test(f.name)) { alert("รองรับเฉพาะ .csv .xlsx .xls"); continue; }
+    if (f.size > 10 * 1024 * 1024) { alert(f.name + " ใหญ่เกิน 10 MB"); continue; }
+    dataFiles.set(f.name, await f.arrayBuffer());
+  }
+  e.target.value = "";
+  $("files").textContent = dataFiles.size ? "ไฟล์ข้อมูล: " + [...dataFiles.keys()].join(", ") : "";
+};
+
+$("file").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if ($("code").value.trim() && !confirm("แทนที่โค้ดปัจจุบันด้วยไฟล์นี้?")) { e.target.value = ""; return; }
+  $("code").value = await f.text();
+  $("name").value = f.name.replace(/\.[^.]*$/, "");
+  e.target.value = "";
+  save();
+};
+
+function download(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// ASCII only, so the name is safe inside a .bat file
+function safeName() {
+  return $("name").value.replace(/\.py$/i, "").replace(/[^A-Za-z0-9_-]/g, "_").replace(/^[-_]+/, "") || "main";
+}
+$("savepy").onclick = () => download(new Blob([$("code").value], { type: "text/x-python" }), safeName() + ".py");
+
+// Minimal ZIP writer (stored, no compression)
+function crc32(bytes) {
+  let c = ~0;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  const header = (size, fields) => {
+    const v = new DataView(new ArrayBuffer(size));
+    for (const [pos, val, len] of fields) len === 2 ? v.setUint16(pos, val, true) : v.setUint32(pos, val, true);
+    return new Uint8Array(v.buffer);
+  };
+  for (const [name, text] of files) {
+    const n = enc.encode(name), d = enc.encode(text), crc = crc32(d);
+    const local = header(30, [[0,0x04034b50,4],[4,20,2],[12,33,2],[14,crc,4],[18,d.length,4],[22,d.length,4],[26,n.length,2]]);
+    parts.push(local, n, d);
+    central.push(header(46, [[0,0x02014b50,4],[4,20,2],[6,20,2],[14,33,2],[16,crc,4],[20,d.length,4],[24,d.length,4],[28,n.length,2],[42,offset,4]]), n);
+    offset += 30 + n.length + d.length;
+  }
+  const size = central.reduce((s, p) => s + p.length, 0);
+  const end = header(22, [[0,0x06054b50,4],[8,files.length,2],[10,files.length,2],[12,size,4],[16,offset,4]]);
+  return new Blob([...parts, ...central, end], { type: "application/zip" });
+}
+$("saveexe").onclick = () => {
+  const n = safeName();
+  const libs = Object.entries({ matplotlib: "matplotlib", numpy: "numpy", pandas: "pandas", scipy: "scipy", sympy: "sympy", pygame: "pygame", PIL: "Pillow", sklearn: "scikit-learn", bs4: "beautifulsoup4", networkx: "networkx", requests: "requests" })
+    .filter(([mod]) => new RegExp("^\\s*(import|from)\\s+" + mod + "\\b", "m").test($("code").value))
+    .map(([, pkg]) => pkg);
+  if (/read_excel|to_excel/.test($("code").value)) libs.push("openpyxl");
+  const bat = [
+    "@echo off",
+    'cd /d "%~dp0"',
+    "py --version >nul 2>&1 || (echo Python not found. Install it from https://www.python.org/downloads/ & pause & exit /b 1)",
+    "py -m pip install --upgrade pyinstaller " + libs.join(" ") + " || goto fail",
+    'py -m PyInstaller --onefile --clean "' + n + '.py" || goto fail',
+    "echo.",
+    "echo Done. Your program is in the dist folder.",
+    "pause",
+    "exit /b 0",
+    ":fail",
+    "echo Build failed. Read the messages above.",
+    "pause",
+    "exit /b 1",
+  ].join("\r\n") + "\r\n";
+  const readme = [
+    "วิธีสร้างไฟล์ .exe (ทำบน Windows)",
+    "1. ติดตั้ง Python จาก https://www.python.org/downloads/",
+    "2. แตกไฟล์ zip ทั้งหมดออกมาก่อน",
+    "3. ดับเบิลคลิก build_exe.bat (ต้องต่ออินเทอร์เน็ต)",
+    "4. ไฟล์ " + n + ".exe จะอยู่ในโฟลเดอร์ dist",
+    "",
+    'ถ้าหน้าต่างโปรแกรมปิดเร็วเกินไป ให้เพิ่มบรรทัด input("กด Enter เพื่อปิด") ท้ายโค้ด',
+    "ไลบรารียอดนิยมจะติดตั้งให้อัตโนมัติ ถ้าใช้ตัวอื่นให้สั่ง py -m pip install ชื่อไลบรารี ก่อน",
+  ].join("\r\n");
+  download(makeZip([[n + ".py", $("code").value], ["build_exe.bat", bat], ["README.txt", "\ufeff" + readme]]), n + "_exe_kit.zip");
+};
+
+startWorker();
+</script>
+</body>
+</html>
